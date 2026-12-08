@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Small Loan EMI Calculator</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #f5f7fa;
+      margin: 0;
+      padding: 2rem;
+      display: flex;
+      justify-content: center;
+    }
+    emi-calculator {
+      display: block;
+      width: 100%;
+      max-width: 440px;
+    }
+  </style>
+</head>
+<body>
+  <emi-calculator api-base="/api/emi"></emi-calculator>
+
+  <script>
+    class EmiCalculatorElement extends HTMLElement {
+      constructor() {
+        super();
+        this.attachShadow({ mode: "open" });
+        this.tenures = [3, 6, 9, 12, 18, 24]; // Fallback if fetched later
+        this.selectedTenure = 12;
+      }
+
+      connectedCallback() {
+        this.render();
+        this.loadTenures();
+        this.attachEvents();
+      }
+
+      get apiBase() {
+        return this.getAttribute("api-base") || "/api/emi";
+      }
+
+      async loadTenures() {
+        try {
+          const res = await fetch(`${this.apiBase}/tenures`);
+          if (!res.ok) return;
+          const data = await res.json();
+          if (Array.isArray(data) && data.length > 0) {
+            this.tenures = data;
+            this.selectedTenure = data.includes(12) ? 12 : data[0];
+            this.renderTenureButtons();
+          }
+        } catch (_) {
+          // Keep fallback tenures if offline or served standalone
+        }
+      }
+
+      render() {
+        this.shadowRoot.innerHTML = `
+          <style>
+            .card {
+              background: #ffffff;
+              border-radius: 12px;
+              padding: 1.5rem;
+              box-shadow: 0 6px 24px rgba(15, 23, 42, 0.08);
+              color: #0f172a;
+            }
+            h2 {
+              margin: 0 0 0.25rem;
+              font-size: 1.25rem;
+            }
+            p.subtitle {
+              margin: 0 0 1.25rem;
+              font-size: 0.875rem;
+              color: #475569;
+            }
+            label {
+              display: block;
+              font-size: 0.875rem;
+              font-weight: 600;
+              margin-bottom: 0.4rem;
+            }
+            input[type="number"] {
+              width: 100%;
+              box-sizing: border-box;
+              padding: 0.65rem 0.75rem;
+              border: 1px solid #cbd5e1;
+              border-radius: 8px;
+              font-size: 1rem;
+            }
+            input[type="number"]:focus {
+              outline: 2px solid #2563eb;
+              border-color: #2563eb;
+            }
+            .tenure-group {
+              margin-top: 1rem;
+            }
+            .tenure-grid {
+              display: grid;
+              grid-template-columns: repeat(3, 1fr);
+              gap: 0.5rem;
+            }
+            .tenure-btn {
+              padding: 0.55rem;
+              border: 1px solid #cbd5e1;
+              background: #fff;
+              border-radius: 8px;
+              font-size: 0.875rem;
+              font-weight: 600;
+              cursor: pointer;
+              color: #1e293b;
+            }
+            .tenure-btn.active {
+              background: #2563eb;
+              border-color: #2563eb;
+              color: #fff;
+            }
+            .error {
+              color: #dc2626;
+              font-size: 0.82rem;
+              margin-top: 0.4rem;
+              min-height: 1.1em;
+            }
+            button.submit-btn {
+              margin-top: 1rem;
+              width: 100%;
+              padding: 0.75rem;
+              background: #0f172a;
+              color: #fff;
+              border: none;
+              border-radius: 8px;
+              font-size: 0.95rem;
+              font-weight: 600;
+              cursor: pointer;
+            }
+            button.submit-btn:hover {
+              background: #1e293b;
+            }
+            .result {
+              margin-top: 1.25rem;
+              padding-top: 1rem;
+              border-top: 1px solid #e2e8f0;
+              display: none;
+            }
+            .result.visible {
+              display: block;
+            }
+            .result-row {
+              display: flex;
+              justify-content: space-between;
+              margin-bottom: 0.5rem;
+              font-size: 0.95rem;
+            }
+            .result-row strong {
+              font-size: 1.05rem;
+            }
+          </style>
+
+          <div class="card">
+            <h2>Small Loan EMI Calculator</h2>
+            <p class="subtitle">Monthly interest rate is applied automatically by the system.</p>
+
+            <form id="emiForm" novalidate>
+              <label for="principalInput">Loan Amount (Principal)</label>
+              <input
+                id="principalInput"
+                type="number"
+                min="1000"
+                max="1000000"
+                step="1"
+                placeholder="e.g. 50000"
+                required
+              />
+              <div id="errorMsg" class="error"></div>
+
+              <div class="tenure-group">
+                <label>Select Tenure (Months)</label>
+                <div id="tenureGrid" class="tenure-grid"></div>
+              </div>
+
+              <button type="submit" class="submit-btn">Calculate EMI</button>
+            </form>
+
+            <div id="resultBox" class="result">
+              <div class="result-row">
+                <span>Monthly EMI</span>
+                <strong id="monthlyEmiVal">-</strong>
+              </div>
+              <div class="result-row">
+                <span>Total Amount After Interest</span>
+                <strong id="totalPayableVal">-</strong>
+              </div>
+            </div>
+          </div>
+        `;
+
+        this.renderTenureButtons();
+      }
+
+      renderTenureButtons() {
+        const grid = this.shadowRoot.getElementById("tenureGrid");
+        if (!grid) return;
+        grid.innerHTML = "";
+
+        this.tenures.forEach((months) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = `tenure-btn ${months === this.selectedTenure ? "active" : ""}`;
+          btn.textContent = `${months} mo`;
+          btn.addEventListener("click", () => {
+            this.selectedTenure = months;
+            this.renderTenureButtons();
+          });
+          grid.appendChild(btn);
+        });
+      }
+
+      validatePrincipal(rawValue) {
+        if (rawValue === "" || rawValue === null) {
+          return "Please enter a principal amount.";
+        }
+        const num = Number(rawValue);
+        if (!Number.isFinite(num) || !Number.isInteger(num)) {
+          return "Principal must be a valid whole number.";
+        }
+        if (num < 1000 || num > 1000000) {
+          return "Principal must be between 1,000 and 1,000,000.";
+        }
+        return null;
+      }
+
+      attachEvents() {
+        const form = this.shadowRoot.getElementById("emiForm");
+        const input = this.shadowRoot.getElementById("principalInput");
+        const errorEl = this.shadowRoot.getElementById("errorMsg");
+        const resultBox = this.shadowRoot.getElementById("resultBox");
+        const monthlyEmiVal = this.shadowRoot.getElementById("monthlyEmiVal");
+        const totalPayableVal = this.shadowRoot.getElementById("totalPayableVal");
+
+        input.addEventListener("input", () => {
+          errorEl.textContent = "";
+        });
+
+        form.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const validationError = this.validatePrincipal(input.value.trim());
+          if (validationError) {
+            errorEl.textContent = validationError;
+            resultBox.classList.remove("visible");
+            return;
+          }
+
+          errorEl.textContent = "";
+          const principal = Number(input.value.trim());
+
+          try {
+            const res = await fetch(`${this.apiBase}/calculate`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                principal,
+                tenureMonths: this.selectedTenure,
+              }),
+            });
+
+            const data = await res.json();
+            if (!res.ok) {
+              errorEl.textContent = data.error || "Unable to calculate EMI.";
+              resultBox.classList.remove("visible");
+              return;
+            }
+
+            monthlyEmiVal.textContent = data.monthlyEmi.toLocaleString(undefined, {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            });
+            totalPayableVal.textContent = data.totalPayableAmount.toLocaleString(undefined, {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            });
+            resultBox.classList.add("visible");
+          } catch (_) {
+            errorEl.textContent = "Network error while contacting the server.";
+          }
+        });
+      }
+    }
+
+    customElements.define("emi-calculator", EmiCalculatorElement);
+  </script>
+</body>
+</html>
